@@ -1,0 +1,71 @@
+name: Test with Docker Snapshot
+
+run-name: Test with Docker Snapshot (${{ inputs.snapshot_tag }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      snapshot_tag:
+        description: Docker tag for specmatic/enterprise-snapshots (e.g. latest, 1.31.1)
+        required: true
+        default: latest
+        type: string
+
+jobs:
+  test-snapshot:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v6
+        with:
+          submodules: 'true'
+          lfs: 'true'
+
+      - name: Buf CLI
+        uses: bufbuild/buf-setup-action@v1.34.0
+        with:
+          github_token: ${{ github.token }}
+      - run: buf --version
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.25'
+
+      - name: Go Tidy
+        run: go mod tidy
+
+      - name: Install dependencies
+        run: |
+          go mod download
+          go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.28
+          go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.2
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ vars.SPECMATIC_DOCKER_HUB_USERNAME }}
+          password: ${{ secrets.SPECMATIC_DOCKER_HUB_TOKEN }}
+
+      - name: Pull and tag snapshot image
+        run: |
+          docker pull specmatic/enterprise-snapshots:${{ inputs.snapshot_tag }}
+          docker tag specmatic/enterprise-snapshots:${{ inputs.snapshot_tag }} specmatic/enterprise:latest
+
+      - name: Run contract tests
+        run: go test contract_test.go -v -count=1
+
+      - name: Upload CTRF Report
+        uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: ctrf-report
+          path: build/reports/specmatic/grpc/test/ctrf/*.json
+          retention-days: 5
+
+      - name: Publish Test Results
+        uses: ctrf-io/github-test-reporter@v1
+        if: always()
+        with:
+          report-path: './build/reports/specmatic/grpc/test/ctrf/*.json'
