@@ -12,15 +12,13 @@ import (
 
 func TestContract(t *testing.T) {
 	env := setUpEnv(t)
+	defer tearDown(t, env)
 
 	// setUp (start domain service stub with specmatic/enterprise and bff server in container)
 	setUp(t, env)
 
 	// RUN (run specmatic/enterprise test in container)
 	runTests(t, env)
-
-	// TEAR DOWN
-	defer tearDown(t, env)
 }
 
 func setUpEnv(t *testing.T) *tests.TestEnvironment {

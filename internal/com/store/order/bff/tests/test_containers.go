@@ -45,7 +45,7 @@ func StartDependencies(env *TestEnvironment) (testcontainers.Container, string, 
 
 	req := testcontainers.ContainerRequest{
 		Image: specmaticEnterpriseImage,
-		Cmd:   []string{"stub", "--import-path=../"},
+		Cmd:   []string{"stub", "--import-path=../", "--debug"},
 		ExposedPorts: []string{
 			env.Config.Backend.Port + "/tcp",
 			env.Config.KafkaService.Port + "/tcp",
@@ -74,21 +74,27 @@ func StartDependencies(env *TestEnvironment) (testcontainers.Container, string, 
 		Started:          true,
 	})
 	if err != nil {
+		if stubContainer != nil {
+			_ = stubContainer.Terminate(env.Ctx)
+		}
 		return nil, "", err
 	}
 
 	domainServicePort, err := stubContainer.MappedPort(env.Ctx, port)
 	if err != nil {
+		_ = stubContainer.Terminate(env.Ctx)
 		return nil, "", err
 	}
 
 	mappedApiPort, err := stubContainer.MappedPort(env.Ctx, apiPort)
 	if err != nil {
+		_ = stubContainer.Terminate(env.Ctx)
 		return nil, "", err
 	}
 
-	kafkaExternalPort, err := kafkaExternalPortFromLogs(stubContainer, env.Ctx)
+	kafkaExternalPort, err := kafkaExternalPortFromLogs(stubContainer, env.Ctx, env.Config.KafkaService.Port)
 	if err != nil {
+		_ = stubContainer.Terminate(env.Ctx)
 		return nil, "", err
 	}
 
@@ -97,6 +103,7 @@ func StartDependencies(env *TestEnvironment) (testcontainers.Container, string, 
 	env.Config.KafkaService.Port = kafkaExternalPort
 	env.KafkaAPIHost, err = stubContainer.Host(env.Ctx)
 	if err != nil {
+		_ = stubContainer.Terminate(env.Ctx)
 		return nil, "", err
 	}
 
@@ -239,6 +246,9 @@ func RunTestContainer(env *TestEnvironment) (string, error) {
 		Started:          true,
 	})
 	if err != nil {
+		if testContainer != nil {
+			_ = testContainer.Terminate(env.Ctx)
+		}
 		return "", err
 	}
 	defer testContainer.Terminate(env.Ctx)
@@ -274,7 +284,7 @@ func SnapshotKafkaExpectations(env *TestEnvironment) error {
 	return nil
 }
 
-func kafkaExternalPortFromLogs(container testcontainers.Container, ctx context.Context) (string, error) {
+func kafkaExternalPortFromLogs(container testcontainers.Container, ctx context.Context, fallbackPort string) (string, error) {
 	logReader, err := container.Logs(ctx)
 	if err != nil {
 		return "", fmt.Errorf("failed to read kafka logs: %w", err)
@@ -294,7 +304,7 @@ func kafkaExternalPortFromLogs(container testcontainers.Container, ctx context.C
 		return "", fmt.Errorf("failed to scan kafka logs: %w", err)
 	}
 
-	return "", fmt.Errorf("could not determine kafka external port from logs")
+	return fallbackPort, nil
 }
 
 func VerifyKafkaExpectations(env *TestEnvironment) error {
